@@ -102,6 +102,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('monthly-parts-statements', [MonthlyPartsStatementController::class, 'index'])->name('monthly-parts-statements.index');
         Route::get('monthly-parts-statements/print', [MonthlyPartsStatementController::class, 'print'])->name('monthly-parts-statements.print');
         Route::get('monthly-parts-statements/daily-print', [MonthlyPartsStatementController::class, 'printDaily'])->name('monthly-parts-statements.daily-print');
+        Route::post('monthly-parts-statements/parts', [MonthlyPartsStatementController::class, 'storePart'])->name('monthly-parts-statements.parts.store');
+        Route::patch('monthly-parts-statements/parts/{sparePart}', [MonthlyPartsStatementController::class, 'updatePart'])->name('monthly-parts-statements.parts.update');
         Route::post('monthly-parts-statements/save-snapshot', [MonthlyPartsStatementController::class, 'saveSnapshot'])->name('monthly-parts-statements.save-snapshot');
         Route::post('monthly-parts-statements/stock-in', [MonthlyPartsStatementController::class, 'stockIn'])->name('monthly-parts-statements.stock-in');
         Route::post('monthly-parts-statements/issue', [MonthlyPartsStatementController::class, 'issue'])->name('monthly-parts-statements.issue');

@@ -19,6 +19,7 @@ import {
     Layers,
     PackageMinus,
     PackagePlus,
+    Plus,
     Printer,
     Save,
     Search,
@@ -43,13 +44,16 @@ interface StatementSummary {
 }
 
 interface StatementItem {
-    id: number;
+    id: number | null;
     spare_part_id: number | null;
+    code?: string;
     sl_no: number;
     section: string;
     item_name: string;
     uom: string;
     unit_price: number | string;
+    reorder_level?: number | string;
+    shelf_location?: string | null;
     prvs_stock: number | string;
     prvs_stock_price: number | string;
     store_in: number | string;
@@ -122,6 +126,8 @@ interface SparePartOption {
     uom: string;
     unit_price: number | string;
     current_stock: number | string;
+    reorder_level?: number | string;
+    shelf_location?: string | null;
 }
 
 interface MachineOption {
@@ -186,7 +192,7 @@ const issueForm = useForm({
     notes: '',
 });
 
-// Modal 3: Set / Edit Unit Price & Row Values
+// Modal 3: Set / Edit Unit Price & Row Values (or Master Spare Part when dynamic)
 const showItemEditModal = ref(false);
 const editingItem = ref<StatementItem | null>(null);
 const itemEditForm = useForm({
@@ -195,6 +201,27 @@ const itemEditForm = useForm({
     store_in: 0,
     used: 0,
     remarks: '',
+});
+const partEditForm = useForm({
+    name: '',
+    section: 'Spare Parts Items (Button)',
+    uom: 'Pis',
+    unit_price: 0,
+    reorder_level: 5,
+    shelf_location: '',
+});
+
+// Modal 4: Add New Master Spare Part
+const showAddPartModal = ref(false);
+const addPartForm = useForm({
+    name: '',
+    code: '',
+    section: props.sections[0] || 'Spare Parts Items (Button)',
+    uom: 'Pis',
+    unit_price: '' as string | number,
+    opening_stock: 0 as number | string,
+    reorder_level: 5 as number | string,
+    shelf_location: '',
 });
 
 // Watch props sync
@@ -379,21 +406,61 @@ const submitIssue = () => {
 // 3. Edit Item / Price Modal Trigger
 const openEditItemModal = (item: StatementItem) => {
     editingItem.value = item;
-    itemEditForm.unit_price = Number(item.unit_price || 0);
-    itemEditForm.prvs_stock = Number(item.prvs_stock || 0);
-    itemEditForm.store_in = Number(item.store_in || 0);
-    itemEditForm.used = Number(item.used || 0);
-    itemEditForm.remarks = item.remarks || '';
+    if (item.id) {
+        itemEditForm.unit_price = Number(item.unit_price || 0);
+        itemEditForm.prvs_stock = Number(item.prvs_stock || 0);
+        itemEditForm.store_in = Number(item.store_in || 0);
+        itemEditForm.used = Number(item.used || 0);
+        itemEditForm.remarks = item.remarks || '';
+    } else {
+        partEditForm.name = item.item_name;
+        partEditForm.section = item.section || props.sections[0] || 'Spare Parts Items (Button)';
+        partEditForm.uom = item.uom || 'Pis';
+        partEditForm.unit_price = Number(item.unit_price || 0);
+        partEditForm.reorder_level = Number(item.reorder_level ?? 5);
+        partEditForm.shelf_location = item.shelf_location || '';
+    }
     showItemEditModal.value = true;
 };
 
 const submitItemEdit = () => {
     if (!editingItem.value) return;
-    itemEditForm.patch(route('monthly-parts-statements.update-item', editingItem.value.id), {
+    if (editingItem.value.id) {
+        itemEditForm.patch(route('monthly-parts-statements.update-item', editingItem.value.id), {
+            preserveScroll: true,
+            onSuccess: () => {
+                showItemEditModal.value = false;
+                editingItem.value = null;
+            },
+        });
+    } else if (editingItem.value.spare_part_id) {
+        partEditForm.patch(route('monthly-parts-statements.parts.update', editingItem.value.spare_part_id), {
+            preserveScroll: true,
+            onSuccess: () => {
+                showItemEditModal.value = false;
+                editingItem.value = null;
+            },
+        });
+    }
+};
+
+// 4. Add New Master Spare Part Modal Trigger
+const openAddPartModal = () => {
+    addPartForm.reset();
+    addPartForm.clearErrors();
+    addPartForm.section = activeSection.value || props.sections[0] || 'Spare Parts Items (Button)';
+    addPartForm.uom = 'Pis';
+    addPartForm.opening_stock = 0;
+    addPartForm.reorder_level = 5;
+    showAddPartModal.value = true;
+};
+
+const submitAddPart = () => {
+    addPartForm.post(route('monthly-parts-statements.parts.store'), {
         preserveScroll: true,
         onSuccess: () => {
-            showItemEditModal.value = false;
-            editingItem.value = null;
+            showAddPartModal.value = false;
+            addPartForm.reset();
         },
     });
 };
@@ -482,6 +549,16 @@ const totalItemsCount = computed(() => {
                             <Printer class="h-4 w-4 text-slate-500" />
                             <span>Print Official Report</span>
                         </a>
+
+                        <!-- Add New Master Spare Part Button -->
+                        <button
+                            type="button"
+                            @click="openAddPartModal()"
+                            class="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-slate-800 transition-colors"
+                        >
+                            <Plus class="h-4 w-4" />
+                            <span>+ Add New Part</span>
+                        </button>
 
                         <!-- General Stock In Button -->
                         <button
@@ -766,6 +843,29 @@ const totalItemsCount = computed(() => {
                             </thead>
 
                             <tbody>
+                                <tr v-if="totalItemsCount === 0">
+                                    <td :colspan="showValuation ? 14 : 9" class="py-12 px-6 text-center">
+                                        <div class="mx-auto max-w-md space-y-3">
+                                            <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
+                                                <Wrench class="h-6 w-6" />
+                                            </div>
+                                            <h3 class="text-sm font-bold text-slate-800">
+                                                No Spare Parts Found
+                                            </h3>
+                                            <p class="text-xs text-slate-500">
+                                                Add spare parts, belts, bearings, tools, or documents to start tracking Store In, Machine Issuance, and monthly stock balances.
+                                            </p>
+                                            <button
+                                                type="button"
+                                                @click="openAddPartModal()"
+                                                class="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-slate-800 transition-colors"
+                                            >
+                                                <Plus class="h-4 w-4" />
+                                                <span>+ Add New Spare Part</span>
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
                                 <template v-for="(items, sectionName) in groupedItems" :key="sectionName">
                                     <!-- Section Header Row Matching PDF Red Header -->
                                     <tr class="bg-rose-50 border-y border-rose-200">
@@ -1452,7 +1552,7 @@ const totalItemsCount = computed(() => {
                         </button>
                     </div>
 
-                    <form @submit.prevent="submitItemEdit" class="space-y-3">
+                    <form v-if="editingItem?.id" @submit.prevent="submitItemEdit" class="space-y-3">
                         <!-- Part Info Banner -->
                         <div class="rounded-xl bg-slate-50 p-3 border border-slate-200 text-xs flex justify-between items-center">
                             <div>
@@ -1521,13 +1621,13 @@ const totalItemsCount = computed(() => {
                             <div>
                                 <span class="text-slate-500 text-[11px]">Computed Total Stock:</span>
                                 <span class="block font-mono font-bold text-slate-800 text-sm">
-                                    {{ computedEditTotalStock }} Pis
+                                    {{ computedEditTotalStock }} {{ editingItem?.uom || 'Pis' }}
                                 </span>
                             </div>
                             <div>
                                 <span class="text-slate-500 text-[11px]">Computed New Balance:</span>
                                 <span class="block font-mono font-bold text-teal-900 text-sm">
-                                    {{ computedEditBalance }} Pis
+                                    {{ computedEditBalance }} {{ editingItem?.uom || 'Pis' }}
                                 </span>
                             </div>
                             <div class="col-span-2 pt-1 border-t border-slate-200 flex justify-between">
@@ -1563,6 +1663,246 @@ const totalItemsCount = computed(() => {
                                 class="rounded-xl bg-indigo-600 px-5 py-2 text-xs font-bold text-white hover:bg-indigo-700 shadow-sm disabled:opacity-50"
                             >
                                 Save Changes
+                            </button>
+                        </div>
+                    </form>
+
+                    <!-- Dynamic Month Master Part Edit Form -->
+                    <form v-else @submit.prevent="submitItemEdit" class="space-y-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Part / Item Name *</label>
+                            <input
+                                v-model="partEditForm.name"
+                                type="text"
+                                required
+                                class="w-full rounded-xl border-slate-300 text-xs font-semibold focus:border-indigo-500"
+                            />
+                            <p v-if="partEditForm.errors.name" class="mt-1 text-[11px] text-rose-600">{{ partEditForm.errors.name }}</p>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">Section / Category *</label>
+                                <select
+                                    v-model="partEditForm.section"
+                                    required
+                                    class="w-full rounded-xl border-slate-300 text-xs focus:border-indigo-500"
+                                >
+                                    <option v-for="sec in sections" :key="sec" :value="sec">{{ sec }}</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">Unit (UOM) *</label>
+                                <input
+                                    v-model="partEditForm.uom"
+                                    type="text"
+                                    required
+                                    list="spare-uom-options"
+                                    class="w-full rounded-xl border-slate-300 text-xs focus:border-indigo-500"
+                                />
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-emerald-800 mb-1">Unit Price (৳) *</label>
+                                <input
+                                    v-model="partEditForm.unit_price"
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    required
+                                    class="w-full rounded-xl border-emerald-300 text-sm font-mono font-bold text-emerald-900 focus:border-emerald-500"
+                                />
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">Reorder Alert Level</label>
+                                <input
+                                    v-model="partEditForm.reorder_level"
+                                    type="number"
+                                    step="1"
+                                    min="0"
+                                    class="w-full rounded-xl border-slate-300 text-sm font-mono focus:border-indigo-500"
+                                />
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Shelf / Rack Location</label>
+                            <input
+                                v-model="partEditForm.shelf_location"
+                                type="text"
+                                class="w-full rounded-xl border-slate-300 text-xs focus:border-indigo-500"
+                                placeholder="e.g. Rack B-04"
+                            />
+                        </div>
+
+                        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                            <button
+                                type="button"
+                                @click="showItemEditModal = false"
+                                class="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                :disabled="partEditForm.processing"
+                                class="rounded-xl bg-indigo-600 px-5 py-2 text-xs font-bold text-white hover:bg-indigo-700 shadow-sm disabled:opacity-50"
+                            >
+                                Save Part Info
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- =================================================================== -->
+            <!-- MODAL 4: ADD NEW MASTER SPARE PART                                  -->
+            <!-- =================================================================== -->
+            <div v-if="showAddPartModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+                <div class="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl space-y-4">
+                    <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+                        <div class="flex items-center gap-2">
+                            <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-900 text-white">
+                                <Plus class="h-4 w-4" />
+                            </div>
+                            <div>
+                                <h3 class="text-sm font-bold text-slate-900">
+                                    Add New Spare Part / Store Item
+                                </h3>
+                                <p class="text-[11px] text-slate-500">Register a new item to track Store In, Machine Issue, and stock balance</p>
+                            </div>
+                        </div>
+                        <button type="button" @click="showAddPartModal = false" class="text-slate-400 hover:text-slate-600">
+                            <X class="h-4 w-4" />
+                        </button>
+                    </div>
+
+                    <form @submit.prevent="submitAddPart" class="space-y-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Part / Item Name *</label>
+                            <input
+                                v-model="addPartForm.name"
+                                type="text"
+                                required
+                                class="w-full rounded-xl border-slate-300 text-xs font-semibold focus:border-slate-900 focus:ring-slate-900"
+                                placeholder="e.g. Tool Bit 10 mm, Needle-1.8, Bearing 6204"
+                            />
+                            <p v-if="addPartForm.errors.name" class="mt-1 text-[11px] text-rose-600">{{ addPartForm.errors.name }}</p>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">Section / Category *</label>
+                                <select
+                                    v-model="addPartForm.section"
+                                    required
+                                    class="w-full rounded-xl border-slate-300 text-xs focus:border-slate-900 focus:ring-slate-900"
+                                >
+                                    <option v-for="sec in sections" :key="sec" :value="sec">{{ sec }}</option>
+                                </select>
+                                <p v-if="addPartForm.errors.section" class="mt-1 text-[11px] text-rose-600">{{ addPartForm.errors.section }}</p>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">Item Code (Optional)</label>
+                                <input
+                                    v-model="addPartForm.code"
+                                    type="text"
+                                    class="w-full rounded-xl border-slate-300 text-xs font-mono uppercase focus:border-slate-900"
+                                    placeholder="Auto-generated if blank"
+                                />
+                                <p v-if="addPartForm.errors.code" class="mt-1 text-[11px] text-rose-600">{{ addPartForm.errors.code }}</p>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-3 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">Opening Stock</label>
+                                <input
+                                    v-model="addPartForm.opening_stock"
+                                    type="number"
+                                    step="1"
+                                    min="0"
+                                    class="w-full rounded-xl border-slate-300 text-sm font-mono font-bold focus:border-emerald-500"
+                                />
+                                <p v-if="addPartForm.errors.opening_stock" class="mt-1 text-[11px] text-rose-600">{{ addPartForm.errors.opening_stock }}</p>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">Unit (UOM) *</label>
+                                <input
+                                    v-model="addPartForm.uom"
+                                    type="text"
+                                    required
+                                    list="spare-uom-options"
+                                    class="w-full rounded-xl border-slate-300 text-xs font-semibold focus:border-slate-900"
+                                    placeholder="Pis"
+                                />
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">Unit Price (৳)</label>
+                                <input
+                                    v-model="addPartForm.unit_price"
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    class="w-full rounded-xl border-slate-300 text-sm font-mono font-bold focus:border-emerald-500"
+                                    placeholder="0.00"
+                                />
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">Reorder Alert Level</label>
+                                <input
+                                    v-model="addPartForm.reorder_level"
+                                    type="number"
+                                    step="1"
+                                    min="0"
+                                    class="w-full rounded-xl border-slate-300 text-xs font-mono focus:border-slate-900"
+                                />
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">Shelf / Rack Location</label>
+                                <input
+                                    v-model="addPartForm.shelf_location"
+                                    type="text"
+                                    class="w-full rounded-xl border-slate-300 text-xs focus:border-slate-900"
+                                    placeholder="e.g. Store Rack A-2"
+                                />
+                            </div>
+                        </div>
+
+                        <datalist id="spare-uom-options">
+                            <option value="Pis" />
+                            <option value="Box" />
+                            <option value="Set" />
+                            <option value="Pkt" />
+                            <option value="Roll" />
+                            <option value="Book" />
+                            <option value="Kg" />
+                            <option value="Ltr" />
+                            <option value="Mtr" />
+                        </datalist>
+
+                        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                            <button
+                                type="button"
+                                @click="showAddPartModal = false"
+                                class="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                :disabled="addPartForm.processing"
+                                class="rounded-xl bg-slate-900 px-5 py-2 text-xs font-bold text-white hover:bg-slate-800 shadow-sm disabled:opacity-50"
+                            >
+                                Save Spare Part
                             </button>
                         </div>
                     </form>

@@ -10,6 +10,7 @@ use App\Models\SparePartLedger;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -46,7 +47,7 @@ class MonthlyPartsStatementController extends Controller
         $dailyData = $this->resolveDailyPartsUsage($selectedDate);
 
         // List of spare parts and machines for modal actions
-        $spareParts = SparePart::where('is_active', true)->orderBy('name')->get(['id', 'code', 'name', 'section', 'uom', 'unit_price', 'current_stock']);
+        $spareParts = SparePart::where('is_active', true)->orderBy('name')->get(['id', 'code', 'name', 'section', 'uom', 'unit_price', 'current_stock', 'reorder_level', 'shelf_location']);
         $machines = Machine::where('is_active', true)->orderBy('name')->get(['id', 'code', 'name', 'stage', 'status']);
 
         $sections = [
@@ -129,6 +130,129 @@ class MonthlyPartsStatementController extends Controller
             'formattedDate' => Carbon::parse($date)->format('l, d F Y'),
             'dailyData' => $dailyData,
         ]);
+    }
+
+    /**
+     * Create a new master spare part item (with optional opening stock).
+     */
+    public function storePart(Request $request)
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'code' => ['nullable', 'string', 'max:50', 'unique:spare_parts,code'],
+            'section' => ['required', 'string', 'max:100'],
+            'uom' => ['required', 'string', 'max:20'],
+            'unit_price' => ['nullable', 'numeric', 'min:0'],
+            'opening_stock' => ['nullable', 'numeric', 'min:0'],
+            'reorder_level' => ['nullable', 'numeric', 'min:0'],
+            'shelf_location' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $part = DB::transaction(function () use ($validated) {
+            $baseSlug = strtoupper(Str::slug(substr($validated['section'], 0, 4) . '-' . $validated['name']));
+            $baseCode = substr('PRT-' . ($baseSlug ?: 'ITEM'), 0, 45);
+            $code = ! empty($validated['code']) ? strtoupper(trim($validated['code'])) : $baseCode;
+            $suffix = 1;
+            while (SparePart::where('code', $code)->exists()) {
+                $code = substr($baseCode, 0, 42) . '-' . $suffix++;
+            }
+
+            $openingStock = round((float) ($validated['opening_stock'] ?? 0), 2);
+            $unitPrice = round((float) ($validated['unit_price'] ?? 0), 2);
+            $reorderLevel = round((float) ($validated['reorder_level'] ?? 5), 2);
+
+            $part = SparePart::create([
+                'code' => $code,
+                'name' => trim($validated['name']),
+                'section' => trim($validated['section']),
+                'uom' => trim($validated['uom']) ?: 'Pis',
+                'unit_price' => $unitPrice,
+                'current_stock' => $openingStock,
+                'reorder_level' => $reorderLevel,
+                'shelf_location' => ! empty($validated['shelf_location']) ? trim($validated['shelf_location']) : null,
+                'is_active' => true,
+            ]);
+
+            if ($openingStock > 0) {
+                SparePartLedger::create([
+                    'spare_part_id' => $part->id,
+                    'transaction_type' => 'receipt',
+                    'reference_type' => 'opening_stock',
+                    'quantity_in' => $openingStock,
+                    'quantity_out' => 0,
+                    'balance_after' => $openingStock,
+                    'unit_cost' => $unitPrice,
+                    'purpose' => 'Initial / Opening Stock',
+                    'notes' => 'Added new spare part to store catalog',
+                    'created_by' => auth()->id(),
+                ]);
+            }
+
+            // If a saved snapshot already exists for the current month, sync it there too
+            $currentMonthKey = now()->format('Y-m');
+            $statement = MonthlyPartsStatement::where('month_year', $currentMonthKey)
+                ->orWhere('month_year', now()->format('F - Y'))
+                ->first();
+
+            if ($statement) {
+                $nextSl = ((int) $statement->items()->max('sl_no')) + 1;
+                $lineTotal = round($openingStock * $unitPrice, 2);
+
+                MonthlyPartsStatementItem::create([
+                    'monthly_parts_statement_id' => $statement->id,
+                    'spare_part_id' => $part->id,
+                    'sl_no' => $nextSl,
+                    'section' => $part->section,
+                    'item_name' => $part->name,
+                    'uom' => $part->uom,
+                    'unit_price' => $unitPrice,
+                    'prvs_stock' => 0,
+                    'prvs_stock_price' => 0,
+                    'store_in' => $openingStock,
+                    'store_in_price' => $lineTotal,
+                    'total_stock' => $openingStock,
+                    'total_stock_price' => $lineTotal,
+                    'used' => 0,
+                    'used_price' => 0,
+                    'new_balance' => $openingStock,
+                    'balance_price' => $lineTotal,
+                ]);
+
+                $statement->recalculateTotals();
+            }
+
+            return $part;
+        });
+
+        return redirect()->back()->with('success', "Spare part '{$part->name}' ({$part->code}) added successfully.");
+    }
+
+    /**
+     * Update a master spare part directly (used for dynamic live months).
+     */
+    public function updatePart(Request $request, SparePart $sparePart)
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'section' => ['required', 'string', 'max:100'],
+            'uom' => ['required', 'string', 'max:20'],
+            'unit_price' => ['required', 'numeric', 'min:0'],
+            'reorder_level' => ['nullable', 'numeric', 'min:0'],
+            'shelf_location' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $sparePart->update([
+            'name' => trim($validated['name']),
+            'section' => trim($validated['section']),
+            'uom' => trim($validated['uom']) ?: 'Pis',
+            'unit_price' => round((float) $validated['unit_price'], 2),
+            'reorder_level' => round((float) ($validated['reorder_level'] ?? $sparePart->reorder_level), 2),
+            'shelf_location' => array_key_exists('shelf_location', $validated)
+                ? (! empty($validated['shelf_location']) ? trim($validated['shelf_location']) : null)
+                : $sparePart->shelf_location,
+        ]);
+
+        return redirect()->back()->with('success', "Updated spare part '{$sparePart->name}' successfully.");
     }
 
     /**
@@ -294,7 +418,7 @@ class MonthlyPartsStatementController extends Controller
                     'balance_after' => $newStock,
                     'unit_cost' => $cost,
                     'purpose' => 'Store In / Purchase Receipt',
-                    'notes' => $validated['notes'] ?? ($validated['supplier'] ? "Supplier: {$validated['supplier']}" : null),
+                    'notes' => $validated['notes'] ?? (! empty($validated['supplier']) ? "Supplier: {$validated['supplier']}" : null),
                     'created_by' => auth()->id(),
                 ]);
 
@@ -641,11 +765,14 @@ class MonthlyPartsStatementController extends Controller
             $itemObj = (object) [
                 'id' => null,
                 'spare_part_id' => $part->id,
+                'code' => $part->code,
                 'sl_no' => $sl++,
                 'section' => $part->section,
                 'item_name' => $part->name,
                 'uom' => $part->uom ?? 'Pis',
                 'unit_price' => $unitPrice,
+                'reorder_level' => (float) $part->reorder_level,
+                'shelf_location' => $part->shelf_location,
                 'prvs_stock' => $prvsQty,
                 'prvs_stock_price' => $prvsPrice,
                 'store_in' => $inQty,
