@@ -9,6 +9,7 @@ use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\CustomerPaymentController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DeliveryChallanController;
+use App\Http\Controllers\ExecutiveReportController;
 use App\Http\Controllers\FactoryExpenseController;
 use App\Http\Controllers\FinishedGoodsController;
 use App\Http\Controllers\ItAssetController;
@@ -263,9 +264,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     // -------------------------------------------------------------
-    // Administration (User Management)
+    // Administration & Executive Analytics (Admin & Managing Director Only)
     // -------------------------------------------------------------
     Route::middleware(['role:Admin|Managing Director'])->group(function () {
+        Route::get('reports-analytics', [ExecutiveReportController::class, 'index'])->name('reports-analytics.index');
         Route::post('users/departments', [UserController::class, 'storeDepartment'])->name('users.departments.store');
         Route::resource('users', UserController::class);
     });

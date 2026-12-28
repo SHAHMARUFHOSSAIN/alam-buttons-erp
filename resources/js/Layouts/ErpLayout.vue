@@ -64,9 +64,15 @@ const groups = computed(() => {
     const list: Array<{ label: string; items: Array<{ name: string; route: string; icon: any; exact?: boolean }> }> = [];
 
     // Overview
+    const overviewItems: Array<{ name: string; route: string; icon: any; exact?: boolean }> = [
+        { name: 'Dashboard', route: 'dashboard', icon: LayoutDashboard },
+    ];
+    if (isAdmin.value) {
+        overviewItems.push({ name: 'Reports & Analytics', route: 'reports-analytics.index', icon: BarChart3 });
+    }
     list.push({
         label: 'Overview',
-        items: [{ name: 'Dashboard', route: 'dashboard', icon: LayoutDashboard }],
+        items: overviewItems,
     });
 
     // Commercial & Sales (Marketing & Admin)
