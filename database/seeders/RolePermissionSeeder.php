@@ -48,6 +48,12 @@ class RolePermissionSeeder extends Seeder
                 'supplier_bills.view', 'supplier_bills.create', 'supplier_bills.update',
                 'supplier_payments.view', 'supplier_payments.create', 'supplier_payments.update',
             ],
+            'Marketing' => [
+                'customers.view', 'customers.create', 'customers.update',
+                'products.view', 'products.create', 'products.update',
+                'sales_orders.view', 'sales_orders.create', 'sales_orders.update',
+                'samples.view', 'samples.create', 'samples.update', 'production.view',
+            ],
             'Merchandiser' => [
                 'customers.view', 'customers.create', 'customers.update',
                 'products.view', 'sales_orders.view', 'sales_orders.create', 'sales_orders.update',
@@ -80,6 +86,7 @@ class RolePermissionSeeder extends Seeder
         }
 
         $departments = [
+            ['code' => 'MKT', 'name' => 'Marketing'],
             ['code' => 'COM', 'name' => 'Commercial & Merchandising'],
             ['code' => 'PM', 'name' => 'Production (Polymer)'],
             ['code' => 'DES', 'name' => 'Tooling & Design'],

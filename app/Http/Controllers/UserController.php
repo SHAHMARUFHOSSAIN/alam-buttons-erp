@@ -6,9 +6,11 @@ use App\Models\Department;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
 class UserController extends Controller
@@ -19,7 +21,25 @@ class UserController extends Controller
         'Designer' => 'Designer (Design & Machining - 4 processes: Turning, Drilling, Laser, Polishing)',
         'QC Inspector' => 'QC Inspector (Quality & Packing - 2 processes)',
         'Store Keeper' => 'Warehouse & Store Keeper (Raw Materials Stock In/Out & Factory Store)',
+        'Accounts Officer' => 'Accounts Officer (Invoices, Clearances, Payments & Journals)',
+        'Chief Accountant' => 'Chief Accountant (Full Accounting & Financial Reports)',
         'Admin' => 'System Administrator (Full Access)',
+    ];
+
+    private const ALLOWED_ROLE_NAMES = [
+        'Marketing',
+        'Merchandiser',
+        'Production',
+        'Production Manager',
+        'Designer',
+        'QC Inspector',
+        'QC',
+        'Store Keeper',
+        'Warehouse Manager',
+        'Accounts Officer',
+        'Chief Accountant',
+        'Admin',
+        'Managing Director',
     ];
 
     public function index(Request $request): Response
@@ -51,9 +71,14 @@ class UserController extends Controller
 
     public function create(): Response
     {
+        Department::firstOrCreate(
+            ['code' => 'MKT'],
+            ['name' => 'Marketing', 'description' => 'Marketing & Buyer Acquisition', 'is_active' => true]
+        );
+
         return Inertia::render('Admin/Users/Form', [
             'user' => null,
-            'departments' => Department::query()->orderBy('name')->get(['id', 'name', 'code']),
+            'departments' => Department::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'code']),
             'roles' => self::AVAILABLE_ROLES,
         ]);
     }
@@ -67,7 +92,7 @@ class UserController extends Controller
             'department_id' => ['nullable', 'exists:departments,id'],
             'designation' => ['nullable', 'string', 'max:100'],
             'phone' => ['nullable', 'string', 'max:50'],
-            'role' => ['required', 'string', Rule::in(['Marketing', 'Merchandiser', 'Production', 'Production Manager', 'Designer', 'QC Inspector', 'QC', 'Store Keeper', 'Warehouse Manager', 'Admin', 'Managing Director'])],
+            'role' => ['required', 'string', Rule::in(self::ALLOWED_ROLE_NAMES)],
             'password' => ['required', 'string', 'min:6'],
             'is_active' => ['boolean'],
         ]);
@@ -81,15 +106,18 @@ class UserController extends Controller
 
         $user = User::create($data);
 
-        // Make sure the role exists in Spatie
-        Role::findOrCreate($roleName, 'web');
-        $user->syncRoles([$roleName]);
+        $this->assignRoleWithDefaults($user, $roleName);
 
         return redirect()->route('users.index')->with('success', "User {$user->name} created successfully with {$roleName} role.");
     }
 
     public function edit(User $user): Response
     {
+        Department::firstOrCreate(
+            ['code' => 'MKT'],
+            ['name' => 'Marketing', 'description' => 'Marketing & Buyer Acquisition', 'is_active' => true]
+        );
+
         $user->load(['department', 'roles']);
 
         return Inertia::render('Admin/Users/Form', [
@@ -104,7 +132,7 @@ class UserController extends Controller
                 'is_active' => (bool) $user->is_active,
                 'role' => $user->roles->first()?->name ?? 'Marketing',
             ],
-            'departments' => Department::query()->orderBy('name')->get(['id', 'name', 'code']),
+            'departments' => Department::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'code']),
             'roles' => self::AVAILABLE_ROLES,
         ]);
     }
@@ -118,7 +146,7 @@ class UserController extends Controller
             'department_id' => ['nullable', 'exists:departments,id'],
             'designation' => ['nullable', 'string', 'max:100'],
             'phone' => ['nullable', 'string', 'max:50'],
-            'role' => ['required', 'string', Rule::in(['Marketing', 'Merchandiser', 'Production', 'Production Manager', 'Designer', 'QC Inspector', 'QC', 'Store Keeper', 'Warehouse Manager', 'Admin', 'Managing Director'])],
+            'role' => ['required', 'string', Rule::in(self::ALLOWED_ROLE_NAMES)],
             'password' => ['nullable', 'string', 'min:6'],
             'is_active' => ['boolean'],
         ]);
@@ -134,10 +162,53 @@ class UserController extends Controller
 
         $user->update($data);
 
-        Role::findOrCreate($roleName, 'web');
-        $user->syncRoles([$roleName]);
+        $this->assignRoleWithDefaults($user, $roleName);
 
         return redirect()->route('users.index')->with('success', "User {$user->name} updated successfully.");
+    }
+
+    private function assignRoleWithDefaults(User $user, string $roleName): void
+    {
+        $role = Role::findOrCreate($roleName, 'web');
+
+        if ($roleName === 'Marketing' && $role->permissions()->count() === 0) {
+            $perms = Permission::query()->whereIn('name', [
+                'customers.view', 'customers.create', 'customers.update',
+                'products.view', 'products.create', 'products.update',
+                'sales_orders.view', 'sales_orders.create', 'sales_orders.update',
+                'samples.view', 'samples.create', 'samples.update', 'production.view',
+            ])->pluck('name')->all();
+            if (! empty($perms)) {
+                $role->givePermissionTo($perms);
+            }
+        }
+
+        $user->syncRoles([$roleName]);
+    }
+
+    public function storeDepartment(Request $request)
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'code' => ['nullable', 'string', 'max:20', 'unique:departments,code'],
+        ]);
+
+        $baseCode = strtoupper(Str::slug(substr($validated['name'], 0, 12), ''));
+        $baseCode = substr($baseCode ?: 'DEPT', 0, 12);
+        $code = ! empty($validated['code']) ? strtoupper(trim($validated['code'])) : $baseCode;
+
+        $suffix = 1;
+        while (Department::where('code', $code)->exists()) {
+            $code = substr($baseCode, 0, 9) . $suffix++;
+        }
+
+        $department = Department::create([
+            'code' => $code,
+            'name' => trim($validated['name']),
+            'is_active' => true,
+        ]);
+
+        return redirect()->back()->with('success', "Department '{$department->name}' ({$department->code}) added.");
     }
 
     public function destroy(Request $request, User $user)

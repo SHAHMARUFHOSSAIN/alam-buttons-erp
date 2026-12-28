@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue';
 import { useForm } from '@inertiajs/vue3';
 import { Head, Link } from '@inertiajs/vue3';
 import ErpLayout from '@/Layouts/ErpLayout.vue';
@@ -12,17 +13,42 @@ const props = defineProps<{
 
 const isEdit = Boolean(props.user);
 
+const marketingDept = props.departments.find((d) => d.code === 'MKT' || d.name.toLowerCase() === 'marketing');
+
 const form = useForm({
     name: props.user?.name ?? '',
     email: props.user?.email ?? '',
     employee_code: props.user?.employee_code ?? '',
-    department_id: props.user?.department_id ?? (props.departments[0]?.id ?? null),
+    department_id: props.user?.department_id ?? (marketingDept?.id ?? props.departments[0]?.id ?? null),
     designation: props.user?.designation ?? '',
     phone: props.user?.phone ?? '',
     role: props.user?.role ?? 'Marketing',
     password: '',
     is_active: props.user?.is_active ?? true,
 });
+
+const showNewDept = ref(false);
+const deptForm = useForm({
+    name: '',
+    code: '',
+});
+
+const createDepartment = () => {
+    deptForm.post(route('users.departments.store'), {
+        preserveScroll: true,
+        preserveState: true,
+        onSuccess: () => {
+            showNewDept.value = false;
+            const created = props.departments.find(
+                (d) => d.name.toLowerCase() === deptForm.name.trim().toLowerCase()
+            );
+            if (created) {
+                form.department_id = created.id;
+            }
+            deptForm.reset();
+        },
+    });
+};
 
 const submit = () => {
     if (isEdit) {
@@ -85,12 +111,49 @@ const inputClass = 'mt-1 block w-full erp-input text-sm';
                         </div>
 
                         <div>
-                            <label class="text-xs font-semibold text-slate-700">Department</label>
+                            <div class="flex items-center justify-between">
+                                <label class="text-xs font-semibold text-slate-700">Department</label>
+                                <button
+                                    type="button"
+                                    class="text-[11px] font-semibold text-brand-600 hover:text-brand-700"
+                                    @click="showNewDept = !showNewDept"
+                                >
+                                    {{ showNewDept ? 'Close' : '+ Add Department' }}
+                                </button>
+                            </div>
                             <select v-model="form.department_id" :class="inputClass">
                                 <option :value="null">-- Select Department --</option>
                                 <option v-for="dept in departments" :key="dept.id" :value="dept.id">{{ dept.name }} ({{ dept.code }})</option>
                             </select>
                             <p v-if="form.errors.department_id" class="mt-1 text-xs text-rose-600">{{ form.errors.department_id }}</p>
+
+                            <div v-if="showNewDept" class="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                                <p class="text-[11px] font-semibold text-slate-700">Quick Add Department</p>
+                                <div class="flex flex-col sm:flex-row gap-2">
+                                    <input
+                                        v-model="deptForm.name"
+                                        type="text"
+                                        placeholder="Department name (e.g. Marketing)"
+                                        class="flex-1 erp-input text-xs"
+                                    />
+                                    <input
+                                        v-model="deptForm.code"
+                                        type="text"
+                                        placeholder="Code (e.g. MKT)"
+                                        class="w-full sm:w-28 erp-input text-xs font-mono uppercase"
+                                    />
+                                    <button
+                                        type="button"
+                                        :disabled="deptForm.processing || !deptForm.name.trim()"
+                                        class="btn-primary px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                                        @click="createDepartment"
+                                    >
+                                        Save
+                                    </button>
+                                </div>
+                                <p v-if="deptForm.errors.name" class="text-[11px] text-rose-600">{{ deptForm.errors.name }}</p>
+                                <p v-if="deptForm.errors.code" class="text-[11px] text-rose-600">{{ deptForm.errors.code }}</p>
+                            </div>
                         </div>
                     </div>
                 </section>

@@ -258,6 +258,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Administration (User Management)
     // -------------------------------------------------------------
     Route::middleware(['role:Admin|Managing Director'])->group(function () {
+        Route::post('users/departments', [UserController::class, 'storeDepartment'])->name('users.departments.store');
         Route::resource('users', UserController::class);
     });
 
