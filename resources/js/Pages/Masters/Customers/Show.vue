@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { Head, Link } from '@inertiajs/vue3';
+import { Head, Link, router } from '@inertiajs/vue3';
 import ErpLayout from '@/Layouts/ErpLayout.vue';
 import PageHeader from '@/Components/Ui/PageHeader.vue';
 import StatCard from '@/Components/Ui/StatCard.vue';
 import StatusBadge from '@/Components/Ui/StatusBadge.vue';
 
-defineProps<{ customer: any; summary: any }>();
+const props = defineProps<{ customer: any; summary: any }>();
 const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value ?? 0);
+const removeCustomer = () => {
+    if (confirm(`Delete customer "${props.customer.company_name}"?`)) {
+        router.delete(route('customers.destroy', props.customer.id));
+    }
+};
 </script>
 
 <template>
@@ -15,6 +20,7 @@ const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'curren
         <PageHeader :title="customer.company_name" :subtitle="`Buyer code ${customer.buyer_code}`">
             <template #actions>
                 <Link :href="route('customers.edit', customer.id)" class="btn-secondary px-3.5 py-2 text-sm font-medium text-slate-700">Edit</Link>
+                <button type="button" class="rounded-lg border border-rose-200 bg-white px-3.5 py-2 text-sm font-medium text-rose-600 hover:bg-rose-50" @click="removeCustomer">Delete</button>
                 <Link :href="route('sales-orders.create')" class="btn-primary px-3.5 py-2 text-sm font-medium text-white">New Order</Link>
             </template>
         </PageHeader>

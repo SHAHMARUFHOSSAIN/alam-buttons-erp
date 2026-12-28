@@ -54,10 +54,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::resource('customers', CustomerController::class);
         Route::get('sales-orders/create', [SalesOrderController::class, 'create'])->name('sales-orders.create');
         Route::post('sales-orders', [SalesOrderController::class, 'store'])->name('sales-orders.store');
+        Route::get('sales-orders/{salesOrder}/edit', [SalesOrderController::class, 'edit'])->name('sales-orders.edit');
+        Route::match(['put', 'patch'], 'sales-orders/{salesOrder}', [SalesOrderController::class, 'update'])->name('sales-orders.update');
+        Route::delete('sales-orders/{salesOrder}', [SalesOrderController::class, 'destroy'])->name('sales-orders.destroy');
         Route::post('sales-orders/{salesOrder}/cancel', [SalesOrderController::class, 'cancel'])->name('sales-orders.cancel');
 
         Route::get('samples/create', [SampleRequestController::class, 'create'])->name('samples.create');
         Route::post('samples', [SampleRequestController::class, 'store'])->name('samples.store');
+        Route::get('samples/{sample}/edit', [SampleRequestController::class, 'edit'])->name('samples.edit');
+        Route::match(['put', 'patch'], 'samples/{sample}', [SampleRequestController::class, 'update'])->name('samples.update');
+        Route::delete('samples/{sample}', [SampleRequestController::class, 'destroy'])->name('samples.destroy');
         Route::post('recipes/{recipe}/approve', [SampleRequestController::class, 'approveRecipe'])->name('recipes.approve');
     });
 
@@ -89,7 +95,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Factory Raw Materials & Chemicals Store (Store Keeper, Production & Admin)
     // -------------------------------------------------------------
     Route::middleware(['role:Admin|Managing Director|Store Keeper|Warehouse Manager|Production|Production Manager'])->group(function () {
-        Route::resource('materials', MaterialController::class)->except(['show', 'destroy']);
+        Route::resource('materials', MaterialController::class)->except(['show']);
         Route::post('materials/{material}/stock-in', [MaterialController::class, 'stockIn'])->name('materials.stock-in');
         Route::post('materials/{material}/stock-out', [MaterialController::class, 'stockOut'])->name('materials.stock-out');
         Route::get('monthly-store-statements', [MonthlyStoreStatementController::class, 'index'])->name('monthly-statements.index');
@@ -104,6 +110,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('monthly-parts-statements/daily-print', [MonthlyPartsStatementController::class, 'printDaily'])->name('monthly-parts-statements.daily-print');
         Route::post('monthly-parts-statements/parts', [MonthlyPartsStatementController::class, 'storePart'])->name('monthly-parts-statements.parts.store');
         Route::patch('monthly-parts-statements/parts/{sparePart}', [MonthlyPartsStatementController::class, 'updatePart'])->name('monthly-parts-statements.parts.update');
+        Route::delete('monthly-parts-statements/parts/{sparePart}', [MonthlyPartsStatementController::class, 'destroyPart'])->name('monthly-parts-statements.parts.destroy');
         Route::post('monthly-parts-statements/save-snapshot', [MonthlyPartsStatementController::class, 'saveSnapshot'])->name('monthly-parts-statements.save-snapshot');
         Route::post('monthly-parts-statements/stock-in', [MonthlyPartsStatementController::class, 'stockIn'])->name('monthly-parts-statements.stock-in');
         Route::post('monthly-parts-statements/issue', [MonthlyPartsStatementController::class, 'issue'])->name('monthly-parts-statements.issue');
@@ -116,6 +123,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('machines', [MachineController::class, 'index'])->name('machines.index');
         Route::post('machines', [MachineController::class, 'store'])->name('machines.store');
         Route::patch('machines/{machine}', [MachineController::class, 'update'])->name('machines.update');
+        Route::delete('machines/{machine}', [MachineController::class, 'destroy'])->name('machines.destroy');
         Route::post('machines/{machine}/status', [MachineController::class, 'updateStatus'])->name('machines.update-status');
         Route::post('machines/{machine}/maintenance-logs', [MachineController::class, 'storeMaintenanceLog'])->name('machines.maintenance-logs.store');
         Route::post('machine-maintenance-logs/{log}/complete', [MachineController::class, 'completeMaintenanceLog'])->name('machines.maintenance-logs.complete');

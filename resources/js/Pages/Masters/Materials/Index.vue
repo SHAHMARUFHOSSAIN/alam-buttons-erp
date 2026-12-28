@@ -203,6 +203,12 @@ const isStockOutExceeded = computed(() => {
     if (!selectedStockOutMat.value || !stockOutForm.quantity) return false;
     return Number(stockOutForm.quantity) > Number(selectedStockOutMat.value.current_stock);
 });
+
+const removeMaterial = (mat: MaterialItem) => {
+    if (confirm(`Delete material "${mat.name} (${mat.code})"?`)) {
+        router.delete(route('materials.destroy', mat.id), { preserveScroll: true });
+    }
+};
 </script>
 
 <template>
@@ -507,6 +513,13 @@ const isStockOutExceeded = computed(() => {
                                     >
                                         Edit
                                     </Link>
+                                    <button
+                                        type="button"
+                                        class="rounded px-2 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50 hover:text-rose-800"
+                                        @click="removeMaterial(mat)"
+                                    >
+                                        Delete
+                                    </button>
                                 </div>
                             </td>
                         </tr>

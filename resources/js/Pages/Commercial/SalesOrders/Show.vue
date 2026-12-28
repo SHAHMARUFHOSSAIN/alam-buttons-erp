@@ -30,6 +30,7 @@ const props = defineProps<{
     pipelines?: any[];
     latestClearance: any | null;
     challans?: any[];
+    canModify?: boolean;
 }>();
 
 const page = usePage<{ auth: { user: any } }>();
@@ -44,6 +45,11 @@ const isQc = computed(() => isAdmin.value || roles.value.some((r) => ['QC Inspec
 const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value ?? 0);
 const number = (value: number) => new Intl.NumberFormat('en-US').format(value ?? 0);
 const post = (name: string) => router.post(route(name, props.order.id));
+const removeOrder = () => {
+    if (confirm(`Delete sales order "${props.order.order_number}"?`)) {
+        router.delete(route('sales-orders.destroy', props.order.id));
+    }
+};
 
 const stageGroupLabel = (group: string) => {
     if (group === 'STAGE_PM') return 'Material Prep (Production Team)';
@@ -83,6 +89,23 @@ const stageGroupLabel = (group: string) => {
                 >
                     <Clock class="h-3.5 w-3.5 text-amber-500" /> Sent to Production (Awaiting Confirmation)
                 </span>
+
+                <Link
+                    v-if="canModify && (isMarketing || isAdmin)"
+                    :href="route('sales-orders.edit', order.id)"
+                    class="btn-secondary px-3.5 py-2 text-sm font-medium text-slate-700"
+                >
+                    Edit
+                </Link>
+
+                <button
+                    v-if="canModify && (isMarketing || isAdmin)"
+                    type="button"
+                    class="rounded-lg border border-rose-200 bg-white px-3.5 py-2 text-sm font-medium text-rose-600 hover:bg-rose-50"
+                    @click="removeOrder"
+                >
+                    Delete
+                </button>
 
                 <button
                     v-if="!['completed', 'cancelled'].includes(order.status) && (isMarketing || isAdmin)"

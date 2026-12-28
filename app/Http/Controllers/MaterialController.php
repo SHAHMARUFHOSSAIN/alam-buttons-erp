@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Material;
 use App\Models\MaterialCategory;
+use App\Models\SampleRecipe;
+use App\Models\SampleRecipeItem;
 use App\Models\StockLedger;
 use App\Models\Supplier;
 use App\Models\Warehouse;
@@ -121,6 +123,22 @@ class MaterialController extends Controller
         $material->update($this->validated($request, $material));
 
         return redirect()->route('materials.index')->with('success', 'Material updated successfully.');
+    }
+
+    public function destroy(Material $material)
+    {
+        $hasHistory = $material->stockLedgers()->exists()
+            || SampleRecipe::query()->where('resin_material_id', $material->id)->exists()
+            || SampleRecipeItem::query()->where('material_id', $material->id)->exists();
+
+        if ($hasHistory) {
+            return back()->with('error', "Cannot delete '{$material->name}' because it has stock ledger or recipe history.");
+        }
+
+        $name = $material->name;
+        $material->delete();
+
+        return redirect()->route('materials.index')->with('success', "Material '{$name}' deleted.");
     }
 
     /**

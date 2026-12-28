@@ -256,6 +256,25 @@ class MonthlyPartsStatementController extends Controller
     }
 
     /**
+     * Delete or archive a master spare part.
+     */
+    public function destroyPart(SparePart $sparePart)
+    {
+        $hasHistory = $sparePart->ledgers()->exists() || $sparePart->statementItems()->exists();
+
+        if ($hasHistory) {
+            $sparePart->update(['is_active' => false]);
+
+            return redirect()->back()->with('success', "Spare part '{$sparePart->name}' has history and was removed from active store.");
+        }
+
+        $name = $sparePart->name;
+        $sparePart->delete();
+
+        return redirect()->back()->with('success', "Spare part '{$name}' deleted.");
+    }
+
+    /**
      * Update unit price for a specific statement item and master spare part
      */
     public function updatePrice(Request $request, $itemId)

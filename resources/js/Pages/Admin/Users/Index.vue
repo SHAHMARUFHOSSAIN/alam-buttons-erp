@@ -35,6 +35,12 @@ const roleBadgeColor = (roleName: string) => {
     if (['Production', 'Production Manager'].includes(roleName)) return 'bg-indigo-50 text-indigo-700 ring-indigo-200';
     return 'bg-slate-50 text-slate-700 ring-slate-200';
 };
+
+const deactivateUser = (u: any) => {
+    if (confirm(`Deactivate user "${u.name}" (${u.email})?`)) {
+        router.delete(route('users.destroy', u.id), { preserveScroll: true });
+    }
+};
 </script>
 
 <template>
@@ -143,13 +149,23 @@ const roleBadgeColor = (roleName: string) => {
                                     {{ u.is_active ? 'Active' : 'Deactivated' }}
                                 </span>
                             </td>
-                            <td class="px-4 py-3 text-right">
-                                <Link
-                                    :href="route('users.edit', u.id)"
-                                    class="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 shadow-sm hover:bg-slate-50"
-                                >
-                                    Edit User
-                                </Link>
+                            <td class="px-4 py-3 text-right whitespace-nowrap">
+                                <div class="inline-flex items-center gap-1.5">
+                                    <Link
+                                        :href="route('users.edit', u.id)"
+                                        class="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 shadow-sm hover:bg-slate-50"
+                                    >
+                                        Edit User
+                                    </Link>
+                                    <button
+                                        v-if="u.is_active"
+                                        type="button"
+                                        class="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-medium text-rose-600 shadow-sm hover:bg-rose-50"
+                                        @click="deactivateUser(u)"
+                                    >
+                                        Deactivate
+                                    </button>
+                                </div>
                             </td>
                         </tr>
                         <tr v-if="!users.data.length">

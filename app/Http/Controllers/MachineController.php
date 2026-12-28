@@ -130,6 +130,28 @@ class MachineController extends Controller
         return redirect()->back()->with('success', "Machine '{$machine->name}' updated successfully.");
     }
 
+    public function destroy(Machine $machine)
+    {
+        $hasHistory = $machine->productionJobs()->exists()
+            || $machine->maintenanceLogs()->exists()
+            || $machine->sparePartLedgers()->exists();
+
+        if ($hasHistory) {
+            $machine->update(['is_active' => false]);
+
+            return redirect()->back()->with('success', "Machine '{$machine->name}' has historical logs and was archived.");
+        }
+
+        if ($machine->image_path) {
+            Storage::disk('public')->delete($machine->image_path);
+        }
+
+        $name = $machine->name;
+        $machine->delete();
+
+        return redirect()->back()->with('success', "Machine '{$name}' deleted.");
+    }
+
     public function updateStatus(Request $request, Machine $machine)
     {
         $validated = $request->validate([

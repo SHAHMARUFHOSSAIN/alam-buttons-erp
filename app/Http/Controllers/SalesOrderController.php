@@ -7,11 +7,14 @@ use App\Actions\Production\CreateProductionOrderAction;
 use App\Models\Customer;
 use App\Models\Product;
 use App\Models\SalesOrder;
+use App\Models\SalesOrderItem;
 use App\Models\SampleRequest;
 use App\Services\ButtonUnits;
 use App\Services\ProductionWorkflowService;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -26,7 +29,7 @@ class SalesOrderController extends Controller
 
         $orders = SalesOrder::query()
             ->with('customer:id,company_name,buyer_code')
-            ->withCount('items')
+            ->withCount(['items', 'productionOrders', 'challans', 'invoices'])
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($q) use ($search) {
                     $q->where('order_number', 'like', "%{$search}%")
@@ -61,7 +64,128 @@ class SalesOrderController extends Controller
 
     public function store(Request $request, CreateSalesOrderAction $action)
     {
-        $data = $request->validate([
+        $data = $this->validateOrderRequest($request);
+
+        $order = $action->execute($data, $data['items'], $request->user());
+
+        return redirect()->route('sales-orders.show', $order)
+            ->with('success', 'Sales order '.$order->order_number.' created.');
+    }
+
+    public function edit(SalesOrder $salesOrder)
+    {
+        if (! $this->canModifyOrder($salesOrder)) {
+            return redirect()->route('sales-orders.show', $salesOrder)
+                ->with('error', 'Cannot edit an order that already has production orders, challans, or invoices.');
+        }
+
+        $salesOrder->load(['items.sampleRequest:id,sample_number,image_path']);
+
+        return Inertia::render('Commercial/SalesOrders/Form', [
+            'order' => $salesOrder,
+            'customers' => Customer::query()->where('is_active', true)->orderBy('company_name')->get(['id', 'company_name', 'buyer_code', 'currency', 'credit_limit']),
+            'products' => Product::query()->where('is_active', true)->with('color:id,code,name')->orderBy('style_code')->get(),
+            'samples' => SampleRequest::query()
+                ->with('customer:id,company_name')
+                ->latest()
+                ->get(['id', 'customer_id', 'sample_number', 'style_code', 'button_type', 'ligne', 'holes', 'color_name', 'finish', 'image_path', 'status']),
+            'paymentTerms' => self::PAYMENT_TERMS,
+        ]);
+    }
+
+    public function update(Request $request, SalesOrder $salesOrder)
+    {
+        if (! $this->canModifyOrder($salesOrder)) {
+            return redirect()->route('sales-orders.show', $salesOrder)
+                ->with('error', 'Cannot update an order that already has production orders, challans, or invoices.');
+        }
+
+        $data = $this->validateOrderRequest($request);
+
+        DB::transaction(function () use ($salesOrder, $data) {
+            $salesOrder->update([
+                'customer_id' => $data['customer_id'],
+                'customer_po_number' => $data['customer_po_number'] ?? null,
+                'order_date' => $data['order_date'],
+                'delivery_due_date' => $data['delivery_due_date'],
+                'payment_terms' => $data['payment_terms'],
+                'currency' => $data['currency'],
+                'discount_amount' => $data['discount_amount'] ?? 0,
+                'tax_amount' => $data['tax_amount'] ?? 0,
+                'remarks' => $data['remarks'] ?? null,
+            ]);
+
+            $salesOrder->items()->delete();
+
+            foreach ($data['items'] as $item) {
+                $gg = (float) $item['quantity_gg'];
+                $price = (float) $item['unit_price_per_gg'];
+
+                $imagePath = $item['existing_image_path'] ?? null;
+                if (($item['image'] ?? null) instanceof UploadedFile) {
+                    $imagePath = $item['image']->store('sales-order-items', 'public');
+                } elseif (! $imagePath && ! empty($item['sample_request_id'])) {
+                    $imagePath = SampleRequest::query()->whereKey($item['sample_request_id'])->value('image_path');
+                }
+
+                SalesOrderItem::create([
+                    'sales_order_id' => $salesOrder->id,
+                    'product_id' => $item['product_id'] ?? null,
+                    'sample_request_id' => $item['sample_request_id'] ?? null,
+                    'image_path' => $imagePath,
+                    'button_style_code' => $item['button_style_code'],
+                    'button_type' => $item['button_type'],
+                    'ligne' => $item['ligne'],
+                    'holes' => $item['holes'],
+                    'color_code' => $item['color_code'],
+                    'color_name' => $item['color_name'] ?? null,
+                    'finish' => $item['finish'] ?? 'glossy',
+                    'quantity_gg' => $gg,
+                    'unit_price_per_gg' => $price,
+                    'line_total' => round($gg * $price, 2),
+                    'remarks' => $item['remarks'] ?? null,
+                ]);
+            }
+
+            $salesOrder->recalculateTotals();
+        });
+
+        return redirect()->route('sales-orders.show', $salesOrder)
+            ->with('success', 'Sales order '.$salesOrder->order_number.' updated.');
+    }
+
+    public function destroy(SalesOrder $salesOrder)
+    {
+        if (! $this->canModifyOrder($salesOrder)) {
+            return back()->with('error', 'Cannot delete an order that already has production orders, challans, or invoices. Cancel it instead.');
+        }
+
+        $orderNumber = $salesOrder->order_number;
+
+        DB::transaction(function () use ($salesOrder) {
+            $salesOrder->clearances()->delete();
+            $salesOrder->items()->delete();
+            $salesOrder->delete();
+        });
+
+        return redirect()->route('sales-orders.index')
+            ->with('success', "Sales order {$orderNumber} deleted.");
+    }
+
+    private function canModifyOrder(SalesOrder $salesOrder): bool
+    {
+        return $salesOrder->status !== 'completed'
+            && $salesOrder->productionOrders()->doesntExist()
+            && $salesOrder->challans()->doesntExist()
+            && $salesOrder->invoices()->doesntExist();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function validateOrderRequest(Request $request): array
+    {
+        return $request->validate([
             'customer_id' => ['required', 'exists:customers,id'],
             'customer_po_number' => ['nullable', 'string', 'max:100'],
             'order_date' => ['required', 'date'],
@@ -74,6 +198,7 @@ class SalesOrderController extends Controller
             'items' => ['required', 'array', 'min:1'],
             'items.*.product_id' => ['nullable', 'exists:products,id'],
             'items.*.sample_request_id' => ['nullable', 'exists:sample_requests,id'],
+            'items.*.existing_image_path' => ['nullable', 'string', 'max:255'],
             'items.*.image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
             'items.*.button_style_code' => ['required', 'string', 'max:100'],
             'items.*.button_type' => ['required', 'string'],
@@ -86,11 +211,6 @@ class SalesOrderController extends Controller
             'items.*.unit_price_per_gg' => ['required', 'numeric', 'min:0'],
             'items.*.remarks' => ['nullable', 'string'],
         ]);
-
-        $order = $action->execute($data, $data['items'], $request->user());
-
-        return redirect()->route('sales-orders.show', $order)
-            ->with('success', 'Sales order '.$order->order_number.' created.');
     }
 
     public function show(SalesOrder $salesOrder, ProductionWorkflowService $workflowService): Response
@@ -247,6 +367,7 @@ class SalesOrderController extends Controller
                 'total_pieces' => ButtonUnits::ggToPieces((float) $c->total_quantity_gg),
             ]),
             'latestClearance' => $salesOrder->clearances->sortByDesc('id')->first(),
+            'canModify' => $this->canModifyOrder($salesOrder),
         ]);
     }
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue';
-import { Head, Link, router } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { Search } from 'lucide-vue-next';
 import ErpLayout from '@/Layouts/ErpLayout.vue';
 import PageHeader from '@/Components/Ui/PageHeader.vue';
@@ -10,6 +10,26 @@ import Pagination from '@/Components/Ui/Pagination.vue';
 const props = defineProps<{ orders: any; filters: { search: string; status: string }; statuses: string[] }>();
 const search = ref(props.filters.search ?? '');
 const status = ref(props.filters.status ?? '');
+
+const page = usePage<{ auth: { user: any } }>();
+const roles = computed<string[]>(() => (page.props.auth?.user?.roles ?? []).map((r: any) => r.name));
+const canManageOrders = computed(() => roles.value.some((r) => ['Admin', 'Managing Director', 'Marketing', 'Merchandiser'].includes(r)));
+
+const canModifyOrder = (order: any) => {
+    return (
+        canManageOrders.value &&
+        order.status !== 'completed' &&
+        Number(order.production_orders_count ?? 0) === 0 &&
+        Number(order.challans_count ?? 0) === 0 &&
+        Number(order.invoices_count ?? 0) === 0
+    );
+};
+
+const removeOrder = (order: any) => {
+    if (confirm(`Delete sales order "${order.order_number}"?`)) {
+        router.delete(route('sales-orders.destroy', order.id), { preserveScroll: true });
+    }
+};
 
 const submit = () => router.get(route('sales-orders.index'), { search: search.value, status: status.value }, { preserveState: true, replace: true });
 const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value ?? 0);
@@ -64,8 +84,10 @@ const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'curren
                             <td class="px-4 py-3 text-right">{{ order.items_count }}</td>
                             <td class="px-4 py-3 text-right font-medium">{{ money(order.total_amount) }}</td>
                             <td class="px-4 py-3"><StatusBadge :status="order.status" /></td>
-                            <td class="px-4 py-3 text-right">
+                            <td class="px-4 py-3 text-right whitespace-nowrap">
                                 <Link :href="route('sales-orders.show', order.id)" class="text-xs font-medium text-slate-600 hover:text-slate-900">Open</Link>
+                                <Link v-if="canModifyOrder(order)" :href="route('sales-orders.edit', order.id)" class="ml-3 text-xs font-medium text-slate-600 hover:text-slate-900">Edit</Link>
+                                <button v-if="canModifyOrder(order)" type="button" class="ml-3 text-xs font-medium text-rose-600 hover:text-rose-800" @click="removeOrder(order)">Delete</button>
                             </td>
                         </tr>
                         <tr v-if="!orders.data.length"><td colspan="7" class="px-4 py-10 text-center text-sm text-slate-400">No sales orders found.</td></tr>

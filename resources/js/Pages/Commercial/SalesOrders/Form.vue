@@ -5,15 +5,38 @@ import { ImagePlus, Plus, Trash2, X } from 'lucide-vue-next';
 import ErpLayout from '@/Layouts/ErpLayout.vue';
 import PageHeader from '@/Components/Ui/PageHeader.vue';
 
-const props = defineProps<{ customers: any[]; products: any[]; samples: any[]; paymentTerms: string[] }>();
+interface OrderLineForm {
+    _key: string;
+    product_id: number | null;
+    sample_request_id: number | null;
+    existing_image_path: string | null;
+    existing_image_url: string | null;
+    image: File | null;
+    button_style_code: string;
+    button_type: string;
+    ligne: number;
+    holes: string;
+    color_code: string;
+    color_name: string;
+    finish: string;
+    quantity_gg: number;
+    unit_price_per_gg: number;
+    remarks: string;
+}
+
+const props = defineProps<{ order?: any | null; customers: any[]; products: any[]; samples: any[]; paymentTerms: string[] }>();
+const editing = computed(() => Boolean(props.order));
 
 const today = new Date().toISOString().slice(0, 10);
+const formatDate = (val: string | null | undefined) => (val ? String(val).slice(0, 10) : today);
 const nextKey = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-const emptyItem = () => ({
+const emptyItem = (): OrderLineForm => ({
     _key: nextKey(),
-    product_id: null as number | null,
-    sample_request_id: null as number | null,
-    image: null as File | null,
+    product_id: null,
+    sample_request_id: null,
+    existing_image_path: null,
+    existing_image_url: null,
+    image: null,
     button_style_code: '',
     button_type: 'polyester_sheet',
     ligne: 24,
@@ -26,12 +49,34 @@ const emptyItem = () => ({
     remarks: '',
 });
 
+const initialItems: OrderLineForm[] = props.order?.items?.length
+    ? props.order.items.map((it: any): OrderLineForm => ({
+          _key: nextKey(),
+          product_id: it.product_id ?? null,
+          sample_request_id: it.sample_request_id ?? null,
+          existing_image_path: it.image_path ?? null,
+          existing_image_url: it.image_url ?? null,
+          image: null,
+          button_style_code: it.button_style_code ?? '',
+          button_type: it.button_type ?? 'polyester_sheet',
+          ligne: Number(it.ligne ?? 24),
+          holes: it.holes ?? '2_hole',
+          color_code: it.color_code ?? '',
+          color_name: it.color_name ?? '',
+          finish: it.finish ?? 'matte',
+          quantity_gg: Number(it.quantity_gg ?? 1),
+          unit_price_per_gg: Number(it.unit_price_per_gg ?? 0),
+          remarks: it.remarks ?? '',
+      }))
+    : [emptyItem()];
+
 const imagePreviews = ref<Record<string, string>>({});
 
 const sampleFor = (id: number | null) => (id ? props.samples.find((sample) => sample.id === id) : null);
 
 const imagePreview = (item: any) => {
     if (imagePreviews.value[item._key]) return imagePreviews.value[item._key];
+    if (item.existing_image_url) return item.existing_image_url;
     return sampleFor(item.sample_request_id)?.image_url ?? null;
 };
 
@@ -76,16 +121,16 @@ const applySample = (index: number) => {
 };
 
 const form = useForm({
-    customer_id: null as number | null,
-    customer_po_number: '',
-    order_date: today,
-    delivery_due_date: today,
-    payment_terms: 'Advance',
-    currency: 'USD',
-    discount_amount: 0,
-    tax_amount: 0,
-    remarks: '',
-    items: [emptyItem()],
+    customer_id: props.order?.customer_id ?? (null as number | null),
+    customer_po_number: props.order?.customer_po_number ?? '',
+    order_date: formatDate(props.order?.order_date),
+    delivery_due_date: formatDate(props.order?.delivery_due_date),
+    payment_terms: props.order?.payment_terms ?? 'Advance',
+    currency: props.order?.currency ?? 'USD',
+    discount_amount: Number(props.order?.discount_amount ?? 0),
+    tax_amount: Number(props.order?.tax_amount ?? 0),
+    remarks: props.order?.remarks ?? '',
+    items: initialItems,
 });
 
 const samplesForCustomer = computed(() => {
@@ -93,10 +138,11 @@ const samplesForCustomer = computed(() => {
     return props.samples.filter((sample) => sample.customer_id === form.customer_id);
 });
 
-const subtotal = computed(() => form.items.reduce((sum, item) => sum + Number(item.quantity_gg) * Number(item.unit_price_per_gg), 0));
+const subtotal = computed(() => form.items.reduce((sum: number, item: OrderLineForm) => sum + Number(item.quantity_gg) * Number(item.unit_price_per_gg), 0));
 const total = computed(() => Math.max(0, subtotal.value - Number(form.discount_amount) + Number(form.tax_amount)));
 const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value ?? 0);
 const pieces = (gg: number) => new Intl.NumberFormat('en-US').format(Math.round(Number(gg) * 1728));
+const errorFor = (key: string): string | undefined => (form.errors as Record<string, string | undefined>)[key];
 
 const addItem = () => form.items.push(emptyItem());
 const removeItem = (index: number) => {
@@ -123,21 +169,30 @@ const onCustomerChange = () => {
     const customer = props.customers.find((c) => c.id === form.customer_id);
     if (customer) form.currency = customer.currency ?? 'USD';
 
-    form.items.forEach((item) => {
+    form.items.forEach((item: OrderLineForm) => {
         const sample = sampleFor(item.sample_request_id);
         if (sample && sample.customer_id !== form.customer_id) item.sample_request_id = null;
     });
 };
 
-const submit = () => form.post(route('sales-orders.store'));
+const submit = () => {
+    if (editing.value) {
+        form.transform((data) => ({ ...data, _method: 'put' })).post(route('sales-orders.update', props.order.id));
+    } else {
+        form.post(route('sales-orders.store'));
+    }
+};
 
 const inputClass = 'mt-1 block w-full erp-input text-sm';
 </script>
 
 <template>
-    <Head title="New Sales Order" />
-    <ErpLayout title="New Sales Order">
-        <PageHeader title="New Sales Order" subtitle="Create a buyer order with GG quantities and conversion to pieces." />
+    <Head :title="editing ? `Edit ${order.order_number}` : 'New Sales Order'" />
+    <ErpLayout :title="editing ? `Edit ${order.order_number}` : 'New Sales Order'">
+        <PageHeader
+            :title="editing ? `Edit Sales Order ${order.order_number}` : 'New Sales Order'"
+            :subtitle="editing ? 'Modify buyer order details, items, quantities, or pricing.' : 'Create a buyer order with GG quantities and conversion to pieces.'"
+        />
         <form class="space-y-6" @submit.prevent="submit">
             <section class="erp-card p-5">
                 <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -213,7 +268,7 @@ const inputClass = 'mt-1 block w-full erp-input text-sm';
                                     </option>
                                 </select>
                                 <p class="mt-1 text-[11px] text-slate-400">Selecting a sample copies its spec and image into this line.</p>
-                                <p v-if="form.errors[`items.${index}.sample_request_id`]" class="mt-1 text-xs text-rose-600">{{ form.errors[`items.${index}.sample_request_id`] }}</p>
+                                <p v-if="errorFor(`items.${index}.sample_request_id`)" class="mt-1 text-xs text-rose-600">{{ errorFor(`items.${index}.sample_request_id`) }}</p>
                             </div>
                             <div class="lg:col-span-2">
                                 <label class="text-[11px] font-medium text-slate-500">Reference image</label>
@@ -229,7 +284,7 @@ const inputClass = 'mt-1 block w-full erp-input text-sm';
                                 </div>
                                 <img v-if="imagePreview(item)" :src="imagePreview(item) || undefined" alt="Order line reference" class="mt-2 h-20 w-20 rounded-md border border-slate-200 object-cover" />
                                 <p class="mt-1 text-[11px] text-slate-400">Optional. A sample image is used automatically if no upload.</p>
-                                <p v-if="form.errors[`items.${index}.image`]" class="mt-1 text-xs text-rose-600">{{ form.errors[`items.${index}.image`] }}</p>
+                                <p v-if="errorFor(`items.${index}.image`)" class="mt-1 text-xs text-rose-600">{{ errorFor(`items.${index}.image`) }}</p>
                             </div>
                             <div class="lg:col-span-2">
                                 <label class="text-[11px] font-medium text-slate-500">Catalogue product</label>
@@ -280,7 +335,7 @@ const inputClass = 'mt-1 block w-full erp-input text-sm';
                                 <p class="text-[11px] text-slate-400">{{ pieces(item.quantity_gg) }} pcs</p>
                             </div>
                         </div>
-                        <p v-if="form.errors[`items.${index}.quantity_gg`]" class="mt-2 text-xs text-rose-600">{{ form.errors[`items.${index}.quantity_gg`] }}</p>
+                        <p v-if="errorFor(`items.${index}.quantity_gg`)" class="mt-2 text-xs text-rose-600">{{ errorFor(`items.${index}.quantity_gg`) }}</p>
                     </div>
                 </div>
             </section>
@@ -295,8 +350,10 @@ const inputClass = 'mt-1 block w-full erp-input text-sm';
             </section>
 
             <div class="flex items-center gap-2">
-                <button type="submit" :disabled="form.processing" class="btn-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Create Sales Order</button>
-                <Link :href="route('sales-orders.index')" class="btn-secondary px-4 py-2 text-sm font-medium text-slate-700">Cancel</Link>
+                <button type="submit" :disabled="form.processing" class="btn-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+                    {{ editing ? 'Save Sales Order Changes' : 'Create Sales Order' }}
+                </button>
+                <Link :href="editing ? route('sales-orders.show', order.id) : route('sales-orders.index')" class="btn-secondary px-4 py-2 text-sm font-medium text-slate-700">Cancel</Link>
             </div>
         </form>
     </ErpLayout>

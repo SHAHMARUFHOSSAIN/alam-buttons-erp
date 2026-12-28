@@ -1,11 +1,22 @@
 <script setup lang="ts">
-import { Head, Link } from '@inertiajs/vue3';
+import { computed } from 'vue';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import ErpLayout from '@/Layouts/ErpLayout.vue';
 import PageHeader from '@/Components/Ui/PageHeader.vue';
 import StatusBadge from '@/Components/Ui/StatusBadge.vue';
 import Pagination from '@/Components/Ui/Pagination.vue';
 
 defineProps<{ samples: any }>();
+
+const page = usePage<{ auth: { user: any } }>();
+const roles = computed<string[]>(() => (page.props.auth?.user?.roles ?? []).map((r: any) => r.name));
+const canManageSamples = computed(() => roles.value.some((r) => ['Admin', 'Managing Director', 'Marketing', 'Merchandiser'].includes(r)));
+
+const removeSample = (sample: any) => {
+    if (confirm(`Delete sample request "${sample.sample_number}"?`)) {
+        router.delete(route('samples.destroy', sample.id), { preserveScroll: true });
+    }
+};
 </script>
 
 <template>
@@ -56,7 +67,11 @@ defineProps<{ samples: any }>();
                                     By: {{ sample.stage_updated_by.name }}
                                 </div>
                             </td>
-                            <td class="px-4 py-3 text-right"><Link :href="route('samples.show', sample.id)" class="text-xs font-medium text-slate-600 hover:text-slate-900">Open</Link></td>
+                            <td class="px-4 py-3 text-right whitespace-nowrap">
+                                <Link :href="route('samples.show', sample.id)" class="text-xs font-medium text-slate-600 hover:text-slate-900">Open</Link>
+                                <Link v-if="canManageSamples" :href="route('samples.edit', sample.id)" class="ml-3 text-xs font-medium text-slate-600 hover:text-slate-900">Edit</Link>
+                                <button v-if="canManageSamples" type="button" class="ml-3 text-xs font-medium text-rose-600 hover:text-rose-800" @click="removeSample(sample)">Delete</button>
+                            </td>
                         </tr>
                         <tr v-if="!samples.data.length"><td colspan="7" class="px-4 py-10 text-center text-sm text-slate-400">No sample requests.</td></tr>
                     </tbody>

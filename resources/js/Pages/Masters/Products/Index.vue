@@ -10,6 +10,11 @@ const props = defineProps<{ products: any; filters: { search: string } }>();
 const search = ref(props.filters.search ?? '');
 const submit = () => router.get(route('products.index'), { search: search.value }, { preserveState: true, replace: true });
 const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value ?? 0);
+const deactivateProduct = (product: any) => {
+    if (confirm(`Deactivate product "${product.style_code}"?`)) {
+        router.delete(route('products.destroy', product.id), { preserveScroll: true });
+    }
+};
 </script>
 
 <template>
@@ -58,8 +63,9 @@ const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'curren
                             <td class="px-4 py-3">
                                 <span class="text-xs font-medium" :class="product.is_active ? 'text-emerald-600' : 'text-slate-400'">{{ product.is_active ? 'Active' : 'Inactive' }}</span>
                             </td>
-                            <td class="px-4 py-3 text-right">
+                            <td class="px-4 py-3 text-right whitespace-nowrap">
                                 <Link :href="route('products.edit', product.id)" class="text-xs font-medium text-slate-600 hover:text-slate-900">Edit</Link>
+                                <button v-if="product.is_active" type="button" class="ml-3 text-xs font-medium text-rose-600 hover:text-rose-800" @click="deactivateProduct(product)">Deactivate</button>
                             </td>
                         </tr>
                         <tr v-if="!products.data.length"><td colspan="8" class="px-4 py-10 text-center text-sm text-slate-400">No products found.</td></tr>

@@ -10,6 +10,11 @@ const props = defineProps<{ customers: any; filters: { search: string } }>();
 const search = ref(props.filters.search ?? '');
 
 const submit = () => router.get(route('customers.index'), { search: search.value }, { preserveState: true, replace: true });
+const remove = (customer: any) => {
+    if (confirm(`Delete customer "${customer.company_name}"?`)) {
+        router.delete(route('customers.destroy', customer.id), { preserveScroll: true });
+    }
+};
 </script>
 
 <template>
@@ -55,9 +60,10 @@ const submit = () => router.get(route('customers.index'), { search: search.value
                             <td class="px-4 py-3 text-right">{{ Number(customer.credit_limit).toLocaleString() }} {{ customer.currency }}</td>
                             <td class="px-4 py-3 text-right">{{ customer.credit_days }}d <span class="text-xs text-slate-400">(+{{ customer.grace_period_days }} grace)</span></td>
                             <td class="px-4 py-3 text-right">{{ customer.sales_orders_count }}</td>
-                            <td class="px-4 py-3 text-right">
+                            <td class="px-4 py-3 text-right whitespace-nowrap">
                                 <Link :href="route('customers.show', customer.id)" class="text-xs font-medium text-slate-600 hover:text-slate-900">View</Link>
                                 <Link :href="route('customers.edit', customer.id)" class="ml-3 text-xs font-medium text-slate-600 hover:text-slate-900">Edit</Link>
+                                <button type="button" class="ml-3 text-xs font-medium text-rose-600 hover:text-rose-800" @click="remove(customer)">Delete</button>
                             </td>
                         </tr>
                         <tr v-if="!customers.data.length">

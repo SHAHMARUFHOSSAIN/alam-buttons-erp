@@ -21,6 +21,7 @@ import {
     ShieldAlert,
     Sliders,
     Sparkles,
+    Trash2,
     Wrench,
     X,
 } from 'lucide-vue-next';
@@ -325,6 +326,12 @@ const submitStatus = () => {
             activeMachine.value = null;
         },
     });
+};
+
+const removeMachine = (m: MachineItem) => {
+    if (confirm(`Delete or archive machine "${m.name} (${m.code})"?`)) {
+        router.delete(route('machines.destroy', m.id), { preserveScroll: true });
+    }
 };
 
 const submitService = () => {
@@ -699,6 +706,14 @@ const getStageBadge = (stage: string) => {
                                 @click="openEditModal(m)"
                             >
                                 <Edit2 class="h-4 w-4" />
+                            </button>
+                            <button
+                                type="button"
+                                class="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-rose-50 text-slate-400 hover:text-rose-600"
+                                title="Delete / Archive Machine"
+                                @click="removeMachine(m)"
+                            >
+                                <Trash2 class="h-4 w-4" />
                             </button>
                         </div>
                     </div>

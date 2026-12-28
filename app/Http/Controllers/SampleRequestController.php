@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Customer;
 use App\Models\Material;
+use App\Models\SalesOrderItem;
 use App\Models\SampleRecipe;
 use App\Models\SampleRequest;
 use App\Services\DocumentNumberService;
@@ -35,7 +36,78 @@ class SampleRequestController extends Controller
 
     public function store(Request $request, DocumentNumberService $numbers)
     {
-        $data = $request->validate([
+        $data = $this->validateSample($request);
+
+        unset($data['image'], $data['remove_image']);
+
+        if ($request->hasFile('image')) {
+            $data['image_path'] = $request->file('image')->store('samples', 'public');
+        }
+
+        $data['sample_number'] = $numbers->forSample();
+        $data['requested_by'] = $request->user()->id;
+
+        SampleRequest::create($data);
+
+        return redirect()->route('samples.index')->with('success', 'Sample request created.');
+    }
+
+    public function edit(SampleRequest $sample): Response
+    {
+        return Inertia::render('Commercial/Samples/Form', [
+            'sample' => $sample,
+            'customers' => Customer::query()->where('is_active', true)->orderBy('company_name')->get(['id', 'company_name', 'buyer_code']),
+        ]);
+    }
+
+    public function update(Request $request, SampleRequest $sample)
+    {
+        $data = $this->validateSample($request);
+        $removeImage = (bool) ($data['remove_image'] ?? false);
+
+        unset($data['image'], $data['remove_image']);
+
+        if ($request->hasFile('image')) {
+            if ($sample->image_path) {
+                Storage::disk('public')->delete($sample->image_path);
+            }
+            $data['image_path'] = $request->file('image')->store('samples', 'public');
+        } elseif ($removeImage && $sample->image_path) {
+            Storage::disk('public')->delete($sample->image_path);
+            $data['image_path'] = null;
+        }
+
+        $sample->update($data);
+
+        return redirect()->route('samples.show', $sample)->with('success', "Sample {$sample->sample_number} updated.");
+    }
+
+    public function destroy(SampleRequest $sample)
+    {
+        if (SalesOrderItem::query()->where('sample_request_id', $sample->id)->exists()) {
+            return back()->with('error', 'Cannot delete a sample already linked to sales orders.');
+        }
+
+        DB::transaction(function () use ($sample) {
+            if ($sample->image_path) {
+                Storage::disk('public')->delete($sample->image_path);
+            }
+            foreach ($sample->recipes()->get() as $recipe) {
+                $recipe->items()->delete();
+                $recipe->delete();
+            }
+            $sample->delete();
+        });
+
+        return redirect()->route('samples.index')->with('success', "Sample {$sample->sample_number} deleted.");
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function validateSample(Request $request): array
+    {
+        return $request->validate([
             'customer_id' => ['required', 'exists:customers,id'],
             'style_code' => ['required', 'string', 'max:100'],
             'button_type' => ['required', 'string'],
@@ -48,20 +120,8 @@ class SampleRequestController extends Controller
             'due_date' => ['nullable', 'date'],
             'remarks' => ['nullable', 'string'],
             'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
+            'remove_image' => ['nullable', 'boolean'],
         ]);
-
-        unset($data['image']);
-
-        if ($request->hasFile('image')) {
-            $data['image_path'] = $request->file('image')->store('samples', 'public');
-        }
-
-        $data['sample_number'] = $numbers->forSample();
-        $data['requested_by'] = $request->user()->id;
-
-        SampleRequest::create($data);
-
-        return redirect()->route('samples.index')->with('success', 'Sample request created.');
     }
 
     public function show(SampleRequest $sample): Response

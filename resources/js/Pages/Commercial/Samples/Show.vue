@@ -86,6 +86,12 @@ const updateBuyerDecision = () => {
     buyerForm.post(route('samples.status', props.sample.id));
 };
 
+const removeSample = () => {
+    if (confirm(`Delete sample request "${props.sample.sample_number}"?`)) {
+        router.delete(route('samples.destroy', props.sample.id));
+    }
+};
+
 const stages = [
     { key: 'pending', label: '1. Request', hint: 'Initiated' },
     { key: 'lab_in_progress', label: '2. Lab Recipe', hint: 'Formulation' },
@@ -242,6 +248,21 @@ const currentFormulationCost = computed(() => {
         <PageHeader :title="sample.sample_number" :subtitle="`${sample.customer?.company_name} · requested by ${sample.requested_by?.name ?? '—'}`">
             <template #actions>
                 <Link :href="route('samples.index')" class="btn-secondary px-3.5 py-2 text-sm font-medium text-slate-700">Back</Link>
+                <Link
+                    v-if="isMarketing"
+                    :href="route('samples.edit', sample.id)"
+                    class="btn-secondary px-3.5 py-2 text-sm font-medium text-slate-700"
+                >
+                    Edit
+                </Link>
+                <button
+                    v-if="isMarketing"
+                    type="button"
+                    class="rounded-lg border border-rose-200 bg-white px-3.5 py-2 text-sm font-medium text-rose-600 hover:bg-rose-50"
+                    @click="removeSample"
+                >
+                    Delete
+                </button>
                 <Link
                     v-if="sample.status === 'approved' && isMarketing"
                     :href="route('sales-orders.create')"

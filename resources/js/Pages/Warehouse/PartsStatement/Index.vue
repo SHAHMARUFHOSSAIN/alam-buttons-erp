@@ -25,6 +25,7 @@ import {
     Search,
     Sliders,
     Sparkles,
+    Trash2,
     Wrench,
     X,
 } from 'lucide-vue-next';
@@ -463,6 +464,13 @@ const submitAddPart = () => {
             addPartForm.reset();
         },
     });
+};
+
+const removeSparePart = (item: StatementItem) => {
+    if (!item.spare_part_id) return;
+    if (confirm(`Delete or remove "${item.item_name}" from active spare parts?`)) {
+        router.delete(route('monthly-parts-statements.parts.destroy', item.spare_part_id), { preserveScroll: true });
+    }
 };
 
 // Live computed balance inside edit modal
@@ -1004,6 +1012,17 @@ const totalItemsCount = computed(() => {
                                                 >
                                                     <Edit2 class="h-3 w-3 text-slate-600" />
                                                     <span>৳ Edit</span>
+                                                </button>
+
+                                                <!-- Delete / Remove Part Button -->
+                                                <button
+                                                    v-if="item.spare_part_id"
+                                                    type="button"
+                                                    title="Delete or Archive Spare Part"
+                                                    class="inline-flex items-center justify-center rounded bg-rose-50 px-1.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-100 border border-rose-200 transition-colors shadow-2xs"
+                                                    @click="removeSparePart(item)"
+                                                >
+                                                    <Trash2 class="h-3 w-3" />
                                                 </button>
                                             </div>
                                         </td>
